@@ -1,0 +1,1013 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=3.0, user-scalable=no" />
+  <title>Карта королевства 13×13 / Kingdom Map 13×13</title>
+  <style>
+    :root {
+      --bg: #11141a;
+      --panel: #191e27;
+      --border: #2c3444;
+      --text: #e8edf5;
+      --muted: #98a4b8;
+      --accent: #f2c94c;
+    }
+
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100dvh;
+      overflow: hidden;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+    }
+
+    .app {
+      display: grid;
+      grid-template-columns: 1fr 360px;
+      height: 100dvh;
+      width: 100vw;
+      overflow: hidden;
+    }
+
+    .viewport {
+      position: relative;
+      overflow: hidden;
+      cursor: grab;
+      touch-action: none;
+      background: radial-gradient(circle at 50% 50%, #1b2230 0%, #0f1318 100%);
+      min-height: 0;
+    }
+
+    .viewport.dragging { cursor: grabbing; }
+
+    .stage {
+      position: absolute;
+      top: 0;
+      left: 0;
+      transform-origin: 0 0;
+      padding: 24px;
+      will-change: transform;
+    }
+
+    .grid-wrap {
+      display: grid;
+      grid-template-columns: 44px repeat(13, 84px);
+      grid-template-rows: 40px repeat(13, 84px);
+      gap: 2px;
+      background: #232a36;
+      padding: 2px;
+      border-radius: 10px;
+      box-shadow: 0 18px 48px rgba(0, 0, 0, 0.45);
+      user-select: none;
+    }
+
+    .hdr {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #f3f5f8;
+      color: #18202c;
+      font-weight: 700;
+      font-size: 15px;
+      border-radius: 4px;
+    }
+
+    .hdr.corner { background: transparent; }
+
+    .cell {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 13px 4px 15px;
+      color: #16191f;
+      font-size: 10px;
+      font-weight: 600;
+      line-height: 1.12;
+      border-radius: 4px;
+      cursor: pointer;
+      overflow: hidden;
+      transition: transform 0.12s ease, opacity 0.15s ease, box-shadow 0.12s ease;
+    }
+
+    .cell:hover {
+      transform: scale(1.04);
+      z-index: 4;
+      box-shadow: 0 0 0 2px #11141a, 0 0 0 4px #ffffff;
+    }
+
+    .cell.selected {
+      z-index: 5;
+      box-shadow: 0 0 0 2px #11141a, 0 0 0 4px var(--accent);
+    }
+
+    .cell.dimmed { opacity: 0.2; }
+
+    .cell .coord {
+      position: absolute;
+      top: 3px;
+      left: 4px;
+      font-size: 8px;
+      opacity: 0.75;
+      font-weight: 800;
+    }
+
+    .cell .title-text {
+      max-width: 100%;
+      overflow-wrap: anywhere;
+    }
+
+    .cell .owner-badge {
+      margin-top: 3px;
+      max-width: 100%;
+      padding: 1px 5px;
+      border-radius: 4px;
+      color: #ffffff;
+      font-size: 9px;
+      font-weight: 800;
+      line-height: 1.2;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      text-shadow: 0 1px 1px rgba(0, 0, 0, 0.45);
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+    }
+
+    .cell .note-pill {
+      position: absolute;
+      left: 3px;
+      right: 3px;
+      bottom: 2px;
+      padding: 1px 3px;
+      border-radius: 3px;
+      background: rgba(17, 20, 26, 0.85);
+      color: #f6e05e;
+      font-size: 7.5px;
+      font-weight: 700;
+      line-height: 1.15;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .cell .note-pill.declare { color: #ff9e9e; }
+
+    .ring-0 { background: #ffe45e; font-weight: 800; }
+    .ring-1 { background: #ff9482; }
+    .ring-2 { background: #84a9f5; }
+    .ring-3 { background: #db9df2; }
+    .ring-4 { background: #ffcf87; }
+    .ring-5 { background: #8ce8f5; }
+    .ring-6 { background: #a8e69a; }
+
+    .hud {
+      position: absolute;
+      left: 12px;
+      bottom: 12px;
+      display: flex;
+      gap: 6px;
+      z-index: 10;
+    }
+
+    .hud button, .btn {
+      background: rgba(34, 41, 54, 0.94);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 12px;
+      font-size: 13px;
+      cursor: pointer;
+      min-height: 36px;
+    }
+
+    .hud button:hover, .btn:hover { background: #2c3546; }
+    .btn.primary { background: #3358d4; border-color: #466be6; }
+    .btn.danger { background: #5a2328; border-color: #7b3239; }
+
+    .lang-switch {
+      position: absolute;
+      top: 12px;
+      left: 12px;
+      display: flex;
+      gap: 4px;
+      z-index: 10;
+      background: rgba(20, 24, 32, 0.9);
+      padding: 3px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+    }
+
+    .lang-btn {
+      background: transparent;
+      color: var(--muted);
+      border: none;
+      border-radius: 6px;
+      padding: 5px 10px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .lang-btn.active {
+      background: #3358d4;
+      color: #ffffff;
+    }
+
+    aside {
+      background: var(--panel);
+      border-left: 1px solid var(--border);
+      padding: 14px;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      min-height: 0;
+    }
+
+    h1 { margin: 0; font-size: 17px; }
+
+    h2 {
+      margin: 0 0 8px;
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+    }
+
+    .card {
+      background: #141820;
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 12px;
+    }
+
+    label {
+      display: block;
+      font-size: 12px;
+      color: var(--muted);
+      margin: 8px 0 4px;
+    }
+
+    input[type="text"], select, textarea {
+      width: 100%;
+      background: #0f131a;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 9px 10px;
+      font-size: 15px;
+      font-family: inherit;
+    }
+
+    textarea { min-height: 76px; resize: vertical; }
+
+    .row {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 10px;
+      border-radius: 999px;
+      background: #202734;
+      border: 1px solid var(--border);
+      color: var(--text);
+      font-size: 12px;
+      cursor: pointer;
+    }
+
+    .chip.active {
+      border-color: var(--accent);
+      background: #2a3142;
+    }
+
+    .swatch {
+      width: 10px;
+      height: 10px;
+      border-radius: 2px;
+      border: 1px solid rgba(0, 0, 0, 0.35);
+    }
+
+    .timeline-list {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      font-size: 12px;
+    }
+
+    .timeline-item {
+      display: block;
+      width: 100%;
+      text-align: left;
+      background: #1c222e;
+      color: var(--text);
+      border: 1px solid #283142;
+      border-radius: 7px;
+      padding: 8px 10px;
+      cursor: pointer;
+      font-family: inherit;
+      font-size: 12px;
+    }
+
+    .timeline-item:hover {
+      background: #262f40;
+      border-color: var(--accent);
+    }
+
+    .timeline-item.declare {
+      font-weight: 700;
+      border-left: 3px solid #ff6b6b;
+    }
+
+    .timeline-gap { height: 4px; }
+
+    .stat {
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 6px;
+    }
+
+    .mobile-toggle { display: none; }
+
+    @media (max-width: 900px) {
+      .app {
+        grid-template-columns: 1fr;
+        grid-template-rows: 52dvh 48dvh;
+      }
+
+      .app.expanded-map {
+        grid-template-rows: 84dvh 16dvh;
+      }
+
+      .mobile-toggle {
+        display: inline-flex;
+        align-items: center;
+      }
+
+      aside {
+        border-left: none;
+        border-top: 1px solid var(--border);
+        padding: 12px;
+        padding-bottom: 24px;
+      }
+
+      h1 { font-size: 15px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app" id="appRoot">
+    <div class="viewport" id="viewport">
+      <div class="lang-switch">
+        <button class="lang-btn active" data-lang="ru">RU</button>
+        <button class="lang-btn" data-lang="en">EN</button>
+      </div>
+
+      <div class="stage" id="stage">
+        <div class="grid-wrap" id="grid"></div>
+      </div>
+
+      <div class="hud">
+        <button id="zoomOut" aria-label="Zoom out">−</button>
+        <button id="zoomReset" id="centerBtn">По центру</button>
+        <button id="zoomIn" aria-label="Zoom in">+</button>
+        <button id="expandBtn" class="mobile-toggle">Развернуть карту</button>
+      </div>
+    </div>
+
+    <aside id="sidePanel">
+      <h1 id="pageTitle">Карта королевства 13×13</h1>
+
+      <div class="card">
+        <h2>Updated capture timeline (Server time)</h2>
+        <div class="timeline-list" id="timelineList"></div>
+      </div>
+
+      <div class="card" id="inspector">
+        <h2 id="inspectorTitle">Выбранная клетка</h2>
+        <div id="cellMeta" class="stat"></div>
+        <div id="editorFields" style="display:none;">
+          <label for="cellOwner" id="ownerLabel">Альянс-владелец (виден на клетке)</label>
+          <div class="row">
+            <input type="text" id="cellOwner" />
+            <input type="color" id="cellColor" value="#c92a2a" style="width:46px;height:38px;padding:2px;background:#0f131a;border:1px solid var(--border);border-radius:7px;" />
+          </div>
+
+          <label for="cellTitle" id="titleLabel">Название объекта</label>
+          <input type="text" id="cellTitle" />
+
+          <label for="cellNote" id="noteLabel">Пометка / таймлайн</label>
+          <textarea id="cellNote"></textarea>
+
+          <div class="row" style="margin-top:10px;">
+            <button class="btn primary" id="saveCell" style="flex:1;">Сохранить</button>
+            <button class="btn" id="resetCell">Сбросить клетку</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2 id="filterTitle">Поиск и фильтр</h2>
+        <div class="row">
+          <input type="text" id="searchInput" />
+          <button class="btn" id="clearSearch">×</button>
+        </div>
+        <label for="ringFilters" id="ringLabel">Кольцо от центра (G7)</label>
+        <div class="chips" id="ringFilters"></div>
+        <label for="typeFilter" id="typeLabel">Тип объекта</label>
+        <select id="typeFilter"></select>
+        <div class="stat" id="matchCount"></div>
+      </div>
+
+      <div class="card">
+        <h2 id="dataTitle">Данные карты</h2>
+        <div class="row" style="flex-wrap:wrap;">
+          <button class="btn" id="exportBtn">Экспорт JSON</button>
+          <button class="btn" id="importBtn">Импорт JSON</button>
+          <button class="btn danger" id="wipeBtn">К исходным</button>
+        </div>
+        <input type="file" id="importFile" accept="application/json" hidden />
+      </div>
+    </aside>
+  </div>
+
+  <script>
+    const STORAGE_KEY = "kingdom_map_13x13_shared_v1";
+    const LANG_KEY = "kingdom_map_13x13_lang_v1";
+    const COLS = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M"];
+
+    const I18N = {
+      ru: {
+        pageTitle: "Карта королевства 13×13",
+        centerBtn: "По центру",
+        expandOpen: "Развернуть карту",
+        expandClose: "Обычный вид",
+        inspectorTitle: "Выбранная клетка",
+        metaFormat: (id, ringName, ring) => `${id} · ${ringName} (дистанция от G7: ${ring})`,
+        ownerLabel: "Альянс-владелец (виден на клетке)",
+        ownerPlaceholder: "Например: [TAG] Альянс",
+        titleLabel: "Название объекта",
+        noteLabel: "Пометка / таймлайн",
+        notePlaceholder: "11:00 > Start drop ...",
+        saveBtn: "Сохранить",
+        resetCellBtn: "Сбросить клетку",
+        filterTitle: "Поиск и фильтр",
+        searchPlaceholder: "Координата (J7), альянс или пометка...",
+        ringLabel: "Кольцо от центра (G7)",
+        typeLabel: "Тип объекта",
+        allTypes: "Все типы",
+        matchCount: (vis, tot) => `Подсвечено клеток: ${vis} из ${tot}`,
+        dataTitle: "Данные карты",
+        exportBtn: "Экспорт JSON",
+        importBtn: "Импорт JSON",
+        wipeBtn: "К исходным",
+        quickPrompt: (id) => `Альянс-владелец клетки ${id}:`,
+        importError: "Не удалось прочитать JSON-файл.",
+        wipeConfirm: "Сбросить пользовательские правки и вернуть базовый таймлайн?",
+        unnamed: "Без названия",
+        ringNames: { 0: "Центр", 1: "Кольцо 1", 2: "Кольцо 2", 3: "Кольцо 3", 4: "Кольцо 4", 5: "Кольцо 5", 6: "Кольцо 6" }
+      },
+      en: {
+        pageTitle: "Kingdom Map 13×13",
+        centerBtn: "Center",
+        expandOpen: "Expand Map",
+        expandClose: "Normal View",
+        inspectorTitle: "Selected Tile",
+        metaFormat: (id, ringName, ring) => `${id} · ${ringName} (distance from G7: ${ring})`,
+        ownerLabel: "Owning Alliance (shown on tile)",
+        ownerPlaceholder: "e.g. [TAG] Alliance",
+        titleLabel: "Structure / Tile Name",
+        noteLabel: "Note / Timeline",
+        notePlaceholder: "11:00 > Start drop ...",
+        saveBtn: "Save",
+        resetCellBtn: "Reset Tile",
+        filterTitle: "Search & Filter",
+        searchPlaceholder: "Coord (J7), alliance, or note...",
+        ringLabel: "Ring from Center (G7)",
+        typeLabel: "Structure Type",
+        allTypes: "All types",
+        matchCount: (vis, tot) => `Highlighted tiles: ${vis} of ${tot}`,
+        dataTitle: "Map Data",
+        exportBtn: "Export JSON",
+        importBtn: "Import JSON",
+        wipeBtn: "Reset All",
+        quickPrompt: (id) => `Owning alliance for ${id}:`,
+        importError: "Could not read JSON file.",
+        wipeConfirm: "Reset custom edits and restore the default timeline?",
+        unnamed: "Unnamed",
+        ringNames: { 0: "Center", 1: "Ring 1", 2: "Ring 2", 3: "Ring 3", 4: "Ring 4", 5: "Ring 5", 6: "Ring 6" }
+      }
+    };
+
+    const RING_META = {
+      0: { color: "#ffe45e", oddType: "ROYAL CITY" },
+      1: { color: "#ff9482", oddType: "Royal Citadel" },
+      2: { color: "#84a9f5", oddType: "Council Hall" },
+      3: { color: "#db9df2", oddType: "City Bastion" },
+      4: { color: "#ffcf87", oddType: "Garrison Barracks" },
+      5: { color: "#8ce8f5", oddType: "Moated Manor" },
+      6: { color: "#a8e69a", oddType: "Village" }
+    };
+
+    const TIMELINE_EVENTS = [
+      { cell: "K10", text: "11:00 > Start drop K10", declare: false, gapAfter: true },
+      { cell: "K10", text: "11:30 > K10 fully dropped", declare: false, gapAfter: false },
+      { cell: "L7", text: "11:30 > Start drop L7", declare: false, gapAfter: true },
+      { cell: "L7", text: "12:00 > L7 fully dropped", declare: false, gapAfter: false },
+      { cell: "J3", text: "12:00 > Start drop J3", declare: false, gapAfter: false },
+      { cell: "J7", text: "12:00 > Declare J7", declare: true, gapAfter: true },
+      { cell: "J5", text: "12:10 > Declare J5", declare: true, gapAfter: true },
+      { cell: "J3", text: "12:30 > J3 fully dropped", declare: false, gapAfter: false },
+      { cell: "J9", text: "12:30 > Declare J9", declare: true, gapAfter: false }
+    ];
+
+    const DEFAULT_NOTES = {
+      K10: "11:00 > Start drop K10\n11:30 > K10 fully dropped",
+      L7: "11:30 > Start drop L7\n12:00 > L7 fully dropped",
+      J3: "12:00 > Start drop J3\n12:30 > J3 fully dropped",
+      J7: "12:00 > Declare J7",
+      J5: "12:10 > Declare J5",
+      J9: "12:30 > Declare J9"
+    };
+
+    let lang = localStorage.getItem(LANG_KEY) === "en" ? "en" : "ru";
+    let customData = loadData();
+    let selectedId = "J7";
+    let activeRing = null;
+    let mapExpanded = false;
+
+    const MAP_SIZE = 1230;
+    let scale = 0.6;
+    let panX = 12;
+    let panY = 12;
+
+    function t() { return I18N[lang]; }
+
+    function loadData() {
+      try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}"); }
+      catch { return {}; }
+    }
+
+    function saveData() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(customData));
+    }
+
+    function baseCell(c, r) {
+      const id = `${COLS[c]}${r + 1}`;
+      const ring = Math.max(Math.abs(c - 6), Math.abs(r - 6));
+      const title = ring === 0
+        ? "ROYAL CITY"
+        : ((c + r) % 2 === 0 ? "Stronghold" : RING_META[ring].oddType);
+      return { id, c, r, ring, defaultTitle: title, defaultNote: DEFAULT_NOTES[id] || "" };
+    }
+
+    const CELLS = [];
+    for (let r = 0; r < 13; r++) {
+      for (let c = 0; c < 13; c++) CELLS.push(baseCell(c, r));
+    }
+
+    function getCellState(cell) {
+      const extra = customData[cell.id] || {};
+      return {
+        title: extra.title ?? cell.defaultTitle,
+        owner: extra.owner ?? "",
+        color: extra.color ?? "#c92a2a",
+        note: extra.note ?? cell.defaultNote
+      };
+    }
+
+    const gridEl = document.getElementById("grid");
+    const typeFilter = document.getElementById("typeFilter");
+    const searchInput = document.getElementById("searchInput");
+    const ringFilters = document.getElementById("ringFilters");
+
+    function applyStaticTexts() {
+      const tr = t();
+      document.documentElement.lang = lang;
+      document.getElementById("pageTitle").textContent = tr.pageTitle;
+      document.getElementById("zoomReset").textContent = tr.centerBtn;
+      document.getElementById("expandBtn").textContent = mapExpanded ? tr.expandClose : tr.expandOpen;
+      document.getElementById("inspectorTitle").textContent = tr.inspectorTitle;
+      document.getElementById("ownerLabel").textContent = tr.ownerLabel;
+      document.getElementById("cellOwner").placeholder = tr.ownerPlaceholder;
+      document.getElementById("titleLabel").textContent = tr.titleLabel;
+      document.getElementById("noteLabel").textContent = tr.noteLabel;
+      document.getElementById("cellNote").placeholder = tr.notePlaceholder;
+      document.getElementById("saveCell").textContent = tr.saveBtn;
+      document.getElementById("resetCell").textContent = tr.resetCellBtn;
+      document.getElementById("filterTitle").textContent = tr.filterTitle;
+      searchInput.placeholder = tr.searchPlaceholder;
+      document.getElementById("ringLabel").textContent = tr.ringLabel;
+      document.getElementById("typeLabel").textContent = tr.typeLabel;
+      document.getElementById("dataTitle").textContent = tr.dataTitle;
+      document.getElementById("exportBtn").textContent = tr.exportBtn;
+      document.getElementById("importBtn").textContent = tr.importBtn;
+      document.getElementById("wipeBtn").textContent = tr.wipeBtn;
+      document.querySelectorAll(".lang-btn").forEach((b) => {
+        b.classList.toggle("active", b.dataset.lang === lang);
+      });
+    }
+
+    function buildTimeline() {
+      const list = document.getElementById("timelineList");
+      list.innerHTML = "";
+      TIMELINE_EVENTS.forEach((ev) => {
+        const btn = document.createElement("button");
+        btn.className = "timeline-item" + (ev.declare ? " declare" : "");
+        btn.textContent = ev.text;
+        btn.addEventListener("click", () => {
+          selectedId = ev.cell;
+          renderGrid();
+          renderInspector();
+        });
+        list.appendChild(btn);
+        if (ev.gapAfter) {
+          const gap = document.createElement("div");
+          gap.className = "timeline-gap";
+          list.appendChild(gap);
+        }
+      });
+    }
+
+    function buildFilters() {
+      const tr = t();
+      ringFilters.innerHTML = "";
+      for (let ring = 0; ring <= 6; ring++) {
+        const chip = document.createElement("button");
+        chip.className = "chip" + (activeRing === ring ? " active" : "");
+        chip.innerHTML = `<span class="swatch" style="background:${RING_META[ring].color}"></span>${ring === 0 ? "G7" : "R" + ring}`;
+        chip.addEventListener("click", () => {
+          activeRing = activeRing === ring ? null : ring;
+          buildFilters();
+          renderGrid();
+        });
+        ringFilters.appendChild(chip);
+      }
+
+      const prev = typeFilter.value;
+      const types = [...new Set(CELLS.map((cell) => getCellState(cell).title))].sort();
+      typeFilter.innerHTML = `<option value="">${tr.allTypes}</option>`;
+      types.forEach((tp) => {
+        const opt = document.createElement("option");
+        opt.value = tp;
+        opt.textContent = tp;
+        typeFilter.appendChild(opt);
+      });
+      if (types.includes(prev)) typeFilter.value = prev;
+    }
+
+    function renderGrid() {
+      const tr = t();
+      gridEl.innerHTML = "";
+      const corner = document.createElement("div");
+      corner.className = "hdr corner";
+      gridEl.appendChild(corner);
+
+      COLS.forEach((col) => {
+        const el = document.createElement("div");
+        el.className = "hdr";
+        el.textContent = col;
+        gridEl.appendChild(el);
+      });
+
+      const q = searchInput.value.trim().toLowerCase();
+      const tFilter = typeFilter.value;
+      let visible = 0;
+
+      for (let r = 0; r < 13; r++) {
+        const rowHdr = document.createElement("div");
+        rowHdr.className = "hdr";
+        rowHdr.textContent = String(r + 1);
+        gridEl.appendChild(rowHdr);
+
+        for (let c = 0; c < 13; c++) {
+          const cell = CELLS[r * 13 + c];
+          const st = getCellState(cell);
+
+          const matchesRing = activeRing === null || cell.ring === activeRing;
+          const matchesType = !tFilter || st.title === tFilter;
+          const matchesSearch = !q ||
+            cell.id.toLowerCase().includes(q) ||
+            st.title.toLowerCase().includes(q) ||
+            st.owner.toLowerCase().includes(q) ||
+            st.note.toLowerCase().includes(q);
+
+          const matched = matchesRing && matchesType && matchesSearch;
+          if (matched) visible++;
+
+          const el = document.createElement("div");
+          el.className = `cell ring-${cell.ring}` +
+            (cell.id === selectedId ? " selected" : "") +
+            (!matched ? " dimmed" : "");
+
+          const coord = document.createElement("span");
+          coord.className = "coord";
+          coord.textContent = cell.id;
+          el.appendChild(coord);
+
+          const label = document.createElement("span");
+          label.className = "title-text";
+          label.textContent = st.title;
+          el.appendChild(label);
+
+          if (st.owner) {
+            const badge = document.createElement("span");
+            badge.className = "owner-badge";
+            badge.style.background = st.color;
+            badge.textContent = st.owner;
+            el.appendChild(badge);
+          }
+
+          if (st.note) {
+            const lines = st.note.split("\n").map((s) => s.trim()).filter(Boolean);
+            const firstLine = lines[0] || "";
+            const extraCount = lines.length - 1;
+            const pill = document.createElement("span");
+            pill.className = "note-pill" + (/declare/i.test(st.note) ? " declare" : "");
+            pill.textContent = extraCount > 0 ? `${firstLine} (+${extraCount})` : firstLine;
+            el.appendChild(pill);
+          }
+
+          el.addEventListener("click", () => {
+            selectedId = cell.id;
+            renderGrid();
+            renderInspector();
+          });
+
+          el.addEventListener("dblclick", (e) => {
+            e.stopPropagation();
+            selectedId = cell.id;
+            const entered = prompt(tr.quickPrompt(cell.id), st.owner);
+            if (entered === null) return;
+            customData[cell.id] = {
+              title: st.title,
+              owner: entered.trim(),
+              color: st.color,
+              note: st.note
+            };
+            saveData();
+            renderGrid();
+            renderInspector();
+          });
+
+          gridEl.appendChild(el);
+        }
+      }
+
+      document.getElementById("matchCount").textContent = tr.matchCount(visible, 169);
+    }
+
+    function renderInspector() {
+      const tr = t();
+      const cell = CELLS.find((x) => x.id === selectedId);
+      const meta = document.getElementById("cellMeta");
+      const fields = document.getElementById("editorFields");
+      if (!cell) {
+        fields.style.display = "none";
+        return;
+      }
+      const st = getCellState(cell);
+      meta.textContent = tr.metaFormat(cell.id, tr.ringNames[cell.ring], cell.ring);
+      fields.style.display = "block";
+      document.getElementById("cellTitle").value = st.title;
+      document.getElementById("cellOwner").value = st.owner;
+      document.getElementById("cellColor").value = st.color;
+      document.getElementById("cellNote").value = st.note;
+    }
+
+    document.querySelectorAll(".lang-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        lang = btn.dataset.lang;
+        localStorage.setItem(LANG_KEY, lang);
+        applyStaticTexts();
+        buildFilters();
+        renderGrid();
+        renderInspector();
+      });
+    });
+
+    document.getElementById("saveCell").addEventListener("click", () => {
+      if (!selectedId) return;
+      customData[selectedId] = {
+        title: document.getElementById("cellTitle").value.trim() || t().unnamed,
+        owner: document.getElementById("cellOwner").value.trim(),
+        color: document.getElementById("cellColor").value,
+        note: document.getElementById("cellNote").value.trim()
+      };
+      saveData();
+      buildFilters();
+      renderGrid();
+      renderInspector();
+    });
+
+    document.getElementById("resetCell").addEventListener("click", () => {
+      if (!selectedId) return;
+      delete customData[selectedId];
+      saveData();
+      buildFilters();
+      renderGrid();
+      renderInspector();
+    });
+
+    document.getElementById("clearSearch").addEventListener("click", () => {
+      searchInput.value = "";
+      renderGrid();
+    });
+
+    searchInput.addEventListener("input", renderGrid);
+    typeFilter.addEventListener("change", renderGrid);
+
+    document.getElementById("exportBtn").addEventListener("click", () => {
+      const blob = new Blob([JSON.stringify(customData, null, 2)], { type: "application/json" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "kingdom-map-data.json";
+      a.click();
+      URL.revokeObjectURL(a.href);
+    });
+
+    const importFile = document.getElementById("importFile");
+    document.getElementById("importBtn").addEventListener("click", () => importFile.click());
+    importFile.addEventListener("change", async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      try {
+        customData = JSON.parse(await file.text());
+        saveData();
+        buildFilters();
+        renderGrid();
+        renderInspector();
+      } catch {
+        alert(t().importError);
+      }
+      importFile.value = "";
+    });
+
+    document.getElementById("wipeBtn").addEventListener("click", () => {
+      if (!confirm(t().wipeConfirm)) return;
+      customData = {};
+      saveData();
+      buildFilters();
+      renderGrid();
+      renderInspector();
+    });
+
+    const appRoot = document.getElementById("appRoot");
+    const viewport = document.getElementById("viewport");
+    const stage = document.getElementById("stage");
+
+    function applyTransform() {
+      stage.style.transform = `translate(${panX}px, ${panY}px) scale(${scale})`;
+    }
+
+    function fitMap() {
+      const rect = viewport.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      scale = Math.min(rect.width / MAP_SIZE, rect.height / MAP_SIZE, 1.15) * 0.95;
+      scale = Math.max(0.25, scale);
+      panX = (rect.width - MAP_SIZE * scale) / 2;
+      panY = (rect.height - MAP_SIZE * scale) / 2;
+      applyTransform();
+    }
+
+    document.getElementById("expandBtn").addEventListener("click", () => {
+      mapExpanded = !mapExpanded;
+      appRoot.classList.toggle("expanded-map", mapExpanded);
+      applyStaticTexts();
+      requestAnimationFrame(fitMap);
+    });
+
+    // Mouse pan & zoom
+    let dragging = false;
+    let startX = 0;
+    let startY = 0;
+
+    viewport.addEventListener("mousedown", (e) => {
+      if (e.target.closest("button")) return;
+      dragging = true;
+      startX = e.clientX - panX;
+      startY = e.clientY - panY;
+      viewport.classList.add("dragging");
+    });
+
+    window.addEventListener("mousemove", (e) => {
+      if (!dragging) return;
+      panX = e.clientX - startX;
+      panY = e.clientY - startY;
+      applyTransform();
+    });
+
+    window.addEventListener("mouseup", () => {
+      dragging = false;
+      viewport.classList.remove("dragging");
+    });
+
+    viewport.addEventListener("wheel", (e) => {
+      e.preventDefault();
+      const factor = e.deltaY < 0 ? 1.1 : 0.9;
+      const next = Math.min(2.4, Math.max(0.25, scale * factor));
+      const rect = viewport.getBoundingClientRect();
+      const mx = e.clientX - rect.left;
+      const my = e.clientY - rect.top;
+      panX = mx - (mx - panX) * (next / scale);
+      panY = my - (my - panY) * (next / scale);
+      scale = next;
+      applyTransform();
+    }, { passive: false });
+
+    // Touch pan & pinch-to-zoom
+    let touchMode = null;
+    let touchStartX = 0;
+    let touchStartY = 0;
+    let pinchStartDist = 0;
+    let pinchStartScale = 1;
+    let pinchMidX = 0;
+    let pinchMidY = 0;
+
+    function getTouchDist(t1, t2) {
+      return Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+    }
+
+    viewport.addEventListener("touchstart", (e) => {
+      if (e.target.closest("button")) return;
+      if (e.touches.length === 1) {
+        touchMode = "pan";
+        touchStartX = e.touches[0].clientX - panX;
+        touchStartY = e.touches[0].clientY - panY;
+      } else if (e.touches.length === 2) {
+        touchMode = "pinch";
+        const rect = viewport.getBoundingClientRect();
+        pinchStartDist = getTouchDist(e.touches[0], e.touches[1]);
+        pinchStartScale = scale;
+        pinchMidX = (e.touches[0].clientX + e.touches[1].clientX) / 2 - rect.left;
+        pinchMidY = (e.touches[0].clientY + e.touches[1].clientY) / 2 - rect.top;
+      }
+    }, { passive: true });
+
+    viewport.addEventListener("touchmove", (e) => {
+      if (e.target.closest("button")) return;
+      if (touchMode === "pan" && e.touches.length === 1) {
+        e.preventDefault();
+        panX = e.touches[0].clientX - touchStartX;
+        panY = e.touches[0].clientY - touchStartY;
+        applyTransform();
+      } else if (touchMode === "pinch" && e.touches.length === 2 && pinchStartDist > 0) {
+        e.preventDefault();
+        const dist = getTouchDist(e.touches[0], e.touches[1]);
+        const next = Math.min(2.4, Math.max(0.25, pinchStartScale * (dist / pinchStartDist)));
+        panX = pinchMidX - (pinchMidX - panX) * (next / scale);
+        panY = pinchMidY - (pinchMidY - panY) * (next / scale);
+        scale = next;
+        applyTransform();
+      }
+    }, { passive: false });
+
+    viewport.addEventListener("touchend", (e) => {
+      if (e.touches.length === 0) touchMode = null;
+      else if (e.touches.length === 1) {
+        touchMode = "pan";
+        touchStartX = e.touches[0].clientX - panX;
+        touchStartY = e.touches[0].clientY - panY;
+      }
+    });
+
+    document.getElementById("zoomIn").addEventListener("click", () => {
+      scale = Math.min(2.4, scale * 1.15);
+      applyTransform();
+    });
+
+    document.getElementById("zoomOut").addEventListener("click", () => {
+      scale = Math.max(0.25, scale / 1.15);
+      applyTransform();
+    });
+
+    document.getElementById("zoomReset").addEventListener("click", fitMap);
+    window.addEventListener("resize", () => requestAnimationFrame(fitMap));
+
+    applyStaticTexts();
+    buildTimeline();
+    buildFilters();
+    renderGrid();
+    renderInspector();
+    requestAnimationFrame(fitMap);
+  </script>
+</body>
+</html>
